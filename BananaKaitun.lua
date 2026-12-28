@@ -4080,6 +4080,41 @@ if true then
                   return nil, nil
                 end
 
+                local function parseDefeatText(rawText, requireProgress)
+                  if type(rawText) ~= "string" or rawText == "" then
+                    return nil
+                  end
+                  local plain = rawText:gsub("<[^>]+>", "")
+                  local mobName = plain:match("[Dd]efeat%s*%d*%s*([^\n%(]-)%s*%(%d+%s*/%s*%d+%)")
+                  if not mobName and not requireProgress then
+                    mobName = plain:match("[Dd]efeat%s*%d*%s*([^\n%(]+)")
+                  end
+                  if mobName then
+                    mobName = mobName:gsub("^%s*(.-)%s*$", "%1")
+                    if mobName ~= "" and mobName ~= "QUEST" then
+                      return (string.gsub(mobName, "Military ", "Mil. "))
+                    end
+                  end
+                  return nil
+                end
+
+                local function isGuiVisible(inst)
+                  local cur = inst
+                  while cur and cur ~= playerGui do
+                    if cur:IsA("ScreenGui") then
+                      if not cur.Enabled then return false end
+                      local lowName = cur.Name:lower()
+                      if lowName:find("banana") or lowName:find("chuoi") then
+                        return false
+                      end
+                    elseif cur:IsA("GuiObject") then
+                      if not cur.Visible then return false end
+                    end
+                    cur = cur.Parent
+                  end
+                  return true
+                end
+
                 -- 1. Check TrackedQuestFrame
                 local trackedQuestFrame = playerGui:FindFirstChild("TrackedQuestFrame")
                 if trackedQuestFrame and trackedQuestFrame.Enabled and trackedQuestFrame:FindFirstChild("Frame") and trackedQuestFrame.Frame.Visible then
@@ -4095,31 +4130,60 @@ if true then
                   local descLabel = frame:FindFirstChild("description")
                   local descText = (descLabel and descLabel.Text ~= "" and descLabel.Text) or nil
 
-                  local targetText = descText
-                  if not targetText and headerText then
-                    targetText = headerText:match("[Dd]efeat%s*%d*%s*(.-)$") or headerText:match("[Dd]efeat%s*(.-)$") or headerText
+                  local parsed = parseDefeatText(descText, false) or parseDefeatText(headerText, false)
+                  if parsed then
+                    return parsed, headerText or descText
                   end
 
+                  local targetText = descText or headerText
                   if targetText and targetText ~= "" then
-                    local cleanName = targetText:gsub("%s*%b()", ""):gsub("^%s*(.-)%s*$", "%1")
-                    local formattedName = string.gsub(cleanName, "Military ", "Mil. ")
-                    return formattedName, headerText or cleanName
+                    local cleanName = targetText:gsub("<[^>]+>", ""):gsub("%s*%b()", ""):gsub("^%s*(.-)%s*$", "%1")
+                    if cleanName ~= "" then
+                      local formattedName = string.gsub(cleanName, "Military ", "Mil. ")
+                      return formattedName, headerText or cleanName
+                    end
                   end
                 end
 
-                -- 2. Check Main.Quest
+                -- 2. Check Main.Quest (classic + v31 restructured container)
                 local mainGui = playerGui:FindFirstChild("Main")
                 if mainGui then
                   local quest = mainGui:FindFirstChild("Quest")
-                  if quest and quest.Visible and quest:FindFirstChild("Container") then
-                    local questTitle = quest.Container:FindFirstChild("QuestTitle")
+                  if quest and quest.Visible then
+                    local container = quest:FindFirstChild("Container")
+                    local questTitle = container and container:FindFirstChild("QuestTitle")
                     local title = questTitle and questTitle:FindFirstChild("Title")
-                    local titleText = title and title.Text
-                    if titleText and titleText ~= "" and titleText ~= "QUEST" then
-                      local mobName = titleText:gsub("%s*[Dd]efeat%s*(%d*)%s*(.-)%s*%b()", "%2")
-                      if mobName and mobName ~= "" and mobName ~= titleText then
-                        local formattedName = string.gsub(mobName, "Military ", "Mil. ")
-                        return formattedName, titleText
+                    if title and title.Text then
+                      local parsed = parseDefeatText(title.Text, false)
+                      if parsed then
+                        return parsed, title.Text
+                      end
+                    end
+                    for _, desc in ipairs(quest:GetDescendants()) do
+                      if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible and desc.Text and desc.Text ~= "" then
+                        local parsed = parseDefeatText(desc.Text, true)
+                        if parsed and isGuiVisible(desc) then
+                          return parsed, desc.Text
+                        end
+                      end
+                    end
+                  end
+                end
+
+                -- 3. Universal PlayerGui fallback (Blox Fruits v31+ new Quest UI)
+                for _, gui in ipairs(playerGui:GetChildren()) do
+                  if gui:IsA("ScreenGui") and gui.Enabled then
+                    local lowName = gui.Name:lower()
+                    if not lowName:find("banana") and not lowName:find("chuoi") then
+                      for _, desc in ipairs(gui:GetDescendants()) do
+                        if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible and desc.Text and desc.Text ~= "" then
+                          if desc.Text:find("[Dd]efeat") then
+                            local parsed = parseDefeatText(desc.Text, true)
+                            if parsed and isGuiVisible(desc) then
+                              return parsed, desc.Text
+                            end
+                          end
+                        end
                       end
                     end
                   end
