@@ -4636,7 +4636,10 @@ if true then
             ScriptStorage.SpecialClusterMobs = {["Dangerous Prisoner"] = true, Gladiator = true, Raider = true, Mercenary = true}
 
             do
-              local function fn30(arg)
+              local seenMobSpawnKeys = {}
+              local lastMobRegionRefresh = 0
+
+              local function scanMobSpawnContainer(arg)
                 if not arg then return end
                 for _, child in ipairs(arg:GetChildren()) do
                   local cFrame
@@ -4646,22 +4649,36 @@ if true then
                     cFrame = child:GetPivot() or child:GetModelCFrame()
                   end
                   if cFrame then
-                    local str4 = tostring(child.Name)
-                    ScriptStorage.MobRegions[str4] = ScriptStorage.MobRegions[str4] or {}
-                    table.insert(ScriptStorage.MobRegions[str4], cFrame)
-                    local str5 = str4:gsub("%s*%[.-%]", ""):gsub("%s+$", "")
-                    if str5 ~= str4 and str5 ~= "" then
-                      ScriptStorage.MobRegions[str5] = ScriptStorage.MobRegions[str5] or {}
-                      table.insert(ScriptStorage.MobRegions[str5], cFrame)
+                    local pos = cFrame.Position
+                    local posKey = string.format("%s@%.0f,%.0f,%.0f", tostring(child.Name), pos.X, pos.Y, pos.Z)
+                    if not seenMobSpawnKeys[posKey] then
+                      seenMobSpawnKeys[posKey] = true
+                      local str4 = tostring(child.Name)
+                      ScriptStorage.MobRegions[str4] = ScriptStorage.MobRegions[str4] or {}
+                      table.insert(ScriptStorage.MobRegions[str4], cFrame)
+                      local str5 = str4:gsub("%s*%[.-%]", ""):gsub("%s+$", "")
+                      if str5 ~= str4 and str5 ~= "" then
+                        ScriptStorage.MobRegions[str5] = ScriptStorage.MobRegions[str5] or {}
+                        table.insert(ScriptStorage.MobRegions[str5], cFrame)
+                      end
                     end
                   end
                 end
               end
 
-              fn30(game:GetService("ReplicatedStorage"):FindFirstChild("FortBuilderReplicatedSpawnPositionsFolder"))
-              local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
-              worldOrigin = worldOrigin and workspace._WorldOrigin:FindFirstChild("EnemySpawns")
-              fn30(worldOrigin)
+              ScriptStorage.RefreshMobRegions = function(force)
+                local nowTick = os.clock()
+                if not force and (nowTick - lastMobRegionRefresh) < 2 then
+                  return
+                end
+                lastMobRegionRefresh = nowTick
+                scanMobSpawnContainer(game:GetService("ReplicatedStorage"):FindFirstChild("FortBuilderReplicatedSpawnPositionsFolder"))
+                local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
+                worldOrigin = worldOrigin and workspace._WorldOrigin:FindFirstChild("EnemySpawns")
+                scanMobSpawnContainer(worldOrigin)
+              end
+
+              ScriptStorage.RefreshMobRegions(true)
             end
 
             do
@@ -7391,6 +7408,10 @@ if true then
                 end
 
                 local mobRegions = ScriptStorage.MobRegions and ScriptStorage.MobRegions[targetMobName]
+                if (not mobRegions or #mobRegions == 0) and ScriptStorage.RefreshMobRegions then
+                  ScriptStorage.RefreshMobRegions(false)
+                  mobRegions = ScriptStorage.MobRegions and ScriptStorage.MobRegions[targetMobName]
+                end
                 local character = LocalPlayer.Character
                 local playerRoot = character and character:FindFirstChild("HumanoidRootPart")
                 local bestAnchorCFrame = nil
@@ -8140,9 +8161,24 @@ if true then
                       end
                     end
                     if not currentEnemy then
+                      if ScriptStorage.RefreshMobRegions then
+                        ScriptStorage.RefreshMobRegions(false)
+                      end
                       local standby = CombatController.GetStandbyFrame(targetMobName)
                       if not standby and ScriptStorage.MobRegions and ScriptStorage.MobRegions[targetMobName] then
                         standby = ScriptStorage.MobRegions[targetMobName][1]
+                      end
+                      if not standby and stripQuestSpaces and stripQuestSpaces() then
+                        local submergedWaypoints = {
+                          CFrame.new(11256, -2105, 9888),
+                          CFrame.new(10850, -2105, 9550),
+                          CFrame.new(10700, -2105, 9150),
+                          CFrame.new(11100, -2105, 9300),
+                          CFrame.new(11500, -2105, 9600),
+                          CFrame.new(10550, -2105, 9750)
+                        }
+                        local wpIdx = (math.floor(os.clock() / 5) % #submergedWaypoints) + 1
+                        standby = submergedWaypoints[wpIdx]
                       end
                       if standby then
                         TweenController.Create(standby * CFrame.new(0, 25, 0), false, isRaid)
